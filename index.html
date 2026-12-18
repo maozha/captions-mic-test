@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בדיקת מיקרופון</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0c);--ink:light-dark(#0b0b0c,#fff);--soft:light-dark(#55575c,#a9abb0);--panel:light-dark(#f1f1ee,#18181b);--line:light-dark(#d6d6d1,#2c2c30);--ok:#2fbf5b;--bad:#ff3b30}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.5 Rubik,Arial,sans-serif}
+main{max-width:900px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:40px;line-height:1.1;margin:0 0 8px}
+p{margin:0 0 14px}
+.soft{color:var(--soft);font-size:17px}
+.test{border:2px solid var(--line);border-radius:20px;padding:16px 18px;margin:16px 0;background:var(--panel)}
+.test h2{font-size:24px;margin:0 0 6px}
+button{font:inherit;font-weight:500;min-height:56px;padding:0 22px;border-radius:14px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.stop{background:transparent;color:var(--ink)}
+.meter{height:16px;border-radius:8px;background:var(--line);overflow:hidden;margin:12px 0}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+.out{font-size:30px;line-height:1.3;min-height:1.3em;font-weight:500}
+.verdict{font-weight:700;margin-top:8px}
+.verdict.ok{color:var(--ok)}.verdict.bad{color:var(--bad)}
+pre{white-space:pre-wrap;font-size:14px;background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:12px;max-height:280px;overflow:auto;direction:ltr;text-align:left}
+</style>
+</head>
+<body>
+<main>
+  <h1>בדיקת מיקרופון לטאבלט</h1>
+  <p>שלוש בדיקות קצרות. בכל בדיקה לוחצים "התחל", מדברים בעברית כ-10 שניות, ולוחצים "עצור".</p>
+  <p class="soft" id="env"></p>
+
+  <div class="test" id="t1">
+    <h2>בדיקה 1: זיהוי הדיבור של Chrome לבד</h2>
+    <p class="soft">האם Chrome כותב עברית ברצף, גם אחרי הפסקות בדיבור?</p>
+    <button data-run="1">התחל</button>
+    <div class="out"></div><div class="verdict"></div>
+  </div>
+
+  <div class="test" id="t2">
+    <h2>בדיקה 2: Chrome ומודול קול במקביל</h2>
+    <p class="soft">מודול זיהוי הדובר צריך לשמוע את המיקרופון באותו זמן. הפס הירוק הוא מה שהוא שומע.</p>
+    <button data-run="2">התחל</button>
+    <div class="meter"><i></i></div>
+    <div class="out"></div><div class="verdict"></div>
+  </div>
+
+  <div class="test" id="t3">
+    <h2>בדיקה 3: Chrome מקבל את אותו מיקרופון</h2>
+    <p class="soft">דרך חדשה שבה שני החלקים חולקים את אותו מיקרופון. ייתכן שהטאבלט לא תומך בה.</p>
+    <button data-run="3">התחל</button>
+    <div class="meter"><i></i></div>
+    <div class="out"></div><div class="verdict"></div>
+  </div>
+
+  <h2>תוצאות</h2>
+  <p class="soft">בסוף לוחצים "העתק תוצאות" ומדביקים לי בצ'אט.</p>
+  <button id="copy">העתק תוצאות</button>
+  <pre id="log"></pre>
+</main>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const log = [];
+function note(msg){
+  const line = (performance.now() / 1000).toFixed(1).padStart(6) + 's  ' + msg;
+  log.push(line); $('#log').textContent = log.join('\n'); $('#log').scrollTop = 1e9;
+}
+$('#env').textContent = 'דפדפן: ' + navigator.userAgent.replace(/^.*?\) /, '');
+note('UA: ' + navigator.userAgent);
+note('SpeechRecognition: ' + (SR ? 'yes' : 'NO') + ' | secure context: ' + window.isSecureContext);
+
+let cur = null;
+function stopAll(){
+  if(!cur) return;
+  cur.running = false;
+  try{ cur.rec && cur.rec.stop() }catch(e){}
+  if(cur.stream) cur.stream.getTracks().forEach(t => t.stop());
+  if(cur.ac) cur.ac.close();
+  cancelAnimationFrame(cur.raf);
+  const s = cur;
+  const v = s.box.querySelector('.verdict');
+  const words = s.finalText.trim().split(/\s+/).filter(Boolean).length;
+  const heard = s.peak > 0.02;
+  let ok, msg;
+  if(s.n === 1){ ok = words > 0; msg = ok ? `עבד: ${words} מילים, ${s.restarts} הפעלות מחדש` : 'Chrome לא כתב כלום' }
+  else { ok = words > 0 && heard;
+    msg = ok ? `שניהם עבדו יחד: ${words} מילים, והמודול שמע קול`
+      : (words > 0 ? 'Chrome כתב, אבל המודול לא שמע כלום' : heard ? 'המודול שמע, אבל Chrome לא כתב כלום' : 'שניהם לא עבדו'); }
+  v.textContent = msg; v.className = 'verdict ' + (ok ? 'ok' : 'bad');
+  note(`TEST ${s.n} RESULT: ${ok ? 'OK' : 'FAIL'} | words=${words} restarts=${s.restarts} errors=[${s.errors.join(',')}] meterPeak=${s.peak.toFixed(3)}`);
+  s.btn.textContent = 'התחל'; s.btn.classList.remove('stop');
+  cur = null;
+}
+function meter(s){
+  s.ac = new AudioContext();
+  const an = s.ac.createAnalyser(); an.fftSize = 1024;
+  s.ac.createMediaStreamSource(s.stream).connect(an);
+  const buf = new Float32Array(an.fftSize), bar = s.box.querySelector('.meter i');
+  const loop = () => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0; for(const x of buf) sum += x * x;
+    const rms = Math.sqrt(sum / buf.length);
+    s.peak = Math.max(s.peak, rms);
+    bar.style.width = Math.min(100, rms * 400) + '%';
+    s.raf = requestAnimationFrame(loop);
+  };
+  loop();
+}
+function startRec(s, track){
+  const rec = new SR();
+  rec.lang = 'he-IL'; rec.continuous = true; rec.interimResults = true;
+  rec.onstart = () => note(`test ${s.n}: rec start`);
+  rec.onerror = e => { s.errors.push(e.error); note(`test ${s.n}: rec error ${e.error}`) };
+  rec.onresult = e => {
+    let interim = '';
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      const r = e.results[i];
+      if(r.isFinal){ s.finalText += r[0].transcript + ' '; note(`test ${s.n}: final "${r[0].transcript}"`) }
+      else interim += r[0].transcript;
+    }
+    s.box.querySelector('.out').textContent = s.finalText + interim;
+  };
+  rec.onend = () => {
+    note(`test ${s.n}: rec end`);
+    if(s.running && s.restarts < 30){ s.restarts++; try{ track ? rec.start(track) : rec.start() }catch(err){ note('restart failed: ' + err.message) } }
+  };
+  s.rec = rec;
+  if(track){
+    try{ rec.start(track); note(`test ${s.n}: start(track) accepted`) }
+    catch(err){ s.errors.push('start-track:' + err.name); note(`test ${s.n}: start(track) threw ${err.name}: ${err.message}`) }
+  } else rec.start();
+}
+async function run(n, btn){
+  if(cur){ const same = cur.n === n; stopAll(); if(same) return }
+  if(!SR){ note('SpeechRecognition not available'); return }
+  const box = $('#t' + n);
+  box.querySelector('.out').textContent = ''; box.querySelector('.verdict').textContent = '';
+  const s = cur = {n, btn, box, running:true, restarts:0, errors:[], finalText:'', peak:0};
+  btn.textContent = 'עצור'; btn.classList.add('stop');
+  note(`--- TEST ${n} ---`);
+  try{
+    if(n >= 2){
+      s.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:true}});
+      note(`test ${n}: getUserMedia ok, track "${s.stream.getAudioTracks()[0].label}"`);
+      meter(s);
+    }
+    startRec(s, n === 3 ? s.stream.getAudioTracks()[0] : null);
+  }catch(err){ s.errors.push(err.name); note(`test ${n}: ${err.name}: ${err.message}`); stopAll() }
+}
+document.querySelectorAll('[data-run]').forEach(b => b.onclick = () => run(+b.dataset.run, b));
+$('#copy').onclick = async () => {
+  try{ await navigator.clipboard.writeText(log.join('\n')); $('#copy').textContent = 'הועתק' }
+  catch(e){ $('#copy').textContent = 'לא הצלחתי להעתיק, צלם את המסך' }
+};
+}
+</script>
+</body>
+</html>
